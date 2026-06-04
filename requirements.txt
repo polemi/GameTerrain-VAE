@@ -1,0 +1,20 @@
+# --- PyTorch ---
+# ВНИМАНИЕ (RTX 5060 / Blackwell, sm_120): ставить torch ОТДЕЛЬНО с CUDA 12.8,
+# иначе видеокарта не заведётся. Не из этого файла, а командой:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+# На Kaggle torch уже предустановлен — там этот шаг пропускается.
+
+# --- работа с данными Major TOM ---
+pyarrow>=15.0
+fsspec>=2024.2.0
+huggingface_hub>=0.23.0
+rasterio>=1.3.9
+pillow>=10.0
+
+# --- научный стек ---
+numpy>=1.26
+pandas>=2.0
+scipy>=1.11
+matplotlib>=3.8
+pyyaml>=6.0
+tqdm>=4.66

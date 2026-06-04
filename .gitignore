@@ -1,0 +1,16 @@
+# данные и веса — не коммитим (тяжёлые, воспроизводимы скриптом)
+data/processed/*.pt
+data/raw/
+outputs/**/checkpoints/
+outputs/**/*.pt
+*.ckpt
+
+# python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+env/
+
+# системное
+.DS_Store
