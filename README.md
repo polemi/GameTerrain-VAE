@@ -10,37 +10,10 @@
 ## Установка
 
 ```bash
-# 1) PyTorch — отдельно, под свою видеокарту.
-#    RTX 5060 (Blackwell, sm_120) требует CUDA 12.8:
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
-#    (На Kaggle torch уже стоит — пропустить.)
 
-# 2) остальные зависимости
+# 1) зависимости
 pip install -r requirements.txt
 ```
-
-Проверка, что GPU виден:
-```python
-import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))
-```
-
----
-
-## Быстрый старт для команды (День 1–2)
-
-Реальный датасет ещё качается. Чтобы начать писать код параллельно —
-сгенерируй dummy-данные ПО КОНТРАКТУ:
-
-```bash
-python -m src.data.make_dummy_data --n 300 --out data
-python -m src.data.dataset          # smoke-тест: формы и баланс классов
-```
-
-После этого появятся `data/processed/{train,val,test}.pt` и `data/metadata.csv`
-ровно того формата, что выдаст настоящий пайплайн. Участницы 2 и 3 могут
-писать train.py, losses, metrics, CVAE и визуализацию уже сейчас.
-
----
 
 ## КОНТРАКТ ДАННЫХ (не менять без согласования всей команды)
 
