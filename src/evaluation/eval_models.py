@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 import torch
 
+from src.evaluation.metrics import batch_metrics, aggregate_sample_metrics
 
 def load_split(processed_dir, metadata_csv, split):
     x = torch.load(Path(processed_dir) / f"{split}.pt", map_location="cpu").float()
@@ -48,6 +49,24 @@ def per_tile_l1(model, x, device, model_type, bs=32):
         rb = reconstruct(model, xb, model_type)
         errs.append((rb - xb).abs().mean(dim=(1, 2, 3)).cpu())
     return torch.cat(errs)  # [N], L1 в норм-единицах по каждой плитке
+
+LABEL_TO_IDX = {"flat": 0, "hilly": 1, "mountain": 2}
+IDX_TO_LABEL = {0: "flat", 1: "hilly", 2: "mountain"}
+
+
+@torch.no_grad()
+def terrain_metrics(model, x, scale, terrain, device, model_type, bs=32):
+    labels_all = torch.tensor([LABEL_TO_IDX[t] for t in terrain])
+    metric_batches, labels_batches = [], []
+    for i in range(0, len(x), bs):
+        xb = x[i:i + bs].to(device)
+        rb = reconstruct(model, xb, model_type)
+        er = 2.0 * scale[i:i + bs].to(device)
+        mb = batch_metrics(xb, rb, elevation_range=er)
+        metric_batches.append({k: v.detach().cpu() for k, v in mb.items()})
+        labels_batches.append(labels_all[i:i + bs])
+    return aggregate_sample_metrics(metric_batches, labels_batches, IDX_TO_LABEL)
+
 
 
 @torch.no_grad()
@@ -184,6 +203,12 @@ def main(args):
     out_dir.mkdir(parents=True, exist_ok=True)
     with open(out_dir / f"{tag}_metrics.json", "w", encoding="utf-8") as f:
         json.dump(report, f, ensure_ascii=False, indent=2)
+        
+    terr = terrain_metrics(model, x, scale, terrain, device, args.model, args.batch_size)
+    terr = {k: (round(v, 5) if isinstance(v, float) else v) for k, v in terr.items()}
+    with open(out_dir / f"{tag}_terrain_metrics.json", "w", encoding="utf-8") as f:
+        json.dump(terr, f, ensure_ascii=False, indent=2)
+    print(f"Общие метрики: {out_dir / f'{tag}_terrain_metrics.json'}")
 
     title = f"{tag.upper()}: реконструкции по классам"
     fig_path = make_recon_figure(model, x, terrain, device, args.model,
