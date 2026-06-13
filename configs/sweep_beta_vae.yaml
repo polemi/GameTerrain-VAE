@@ -1,0 +1,10 @@
+# Sweep manifest for participant 2 beta-VAE configs
+configs:
+  - configs/beta_vae_beta_0_5.yaml
+  - configs/beta_vae_beta_1.yaml
+  - configs/beta_vae_beta_2.yaml
+  - configs/beta_vae_beta_4.yaml
+  - configs/beta_vae_best_grad_latent128.yaml
+
+compare:
+  command: python -m src.evaluation.compare_experiments --outputs outputs --out-csv results/experiment_summary.csv --out-md results/experiment_summary.md
