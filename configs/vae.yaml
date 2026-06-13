@@ -1,11 +1,9 @@
-# Конфиг эксперимента E1 — Vanilla VAE (β=1).
-# Отличие от ae.yaml: вероятностное latent-пространство (mu, logvar) + KL-член.
-# ВНИМАНИЕ: схему полей свести с train.py Участницы 2 (training contract).
+# Конфиг эксперимента E1 - Vanilla VAE (β=1).
 
 experiment_name: vae_baseline
 
 model:
-  type: vae             # ae | vae | beta_vae | cvae
+  type: vae
   in_channels: 1
   image_size: 256
   latent_dim: 128
@@ -14,11 +12,11 @@ model:
 data:
   processed_dir: data/processed
   metadata_csv: data/metadata.csv
-  return_label: false   # Vanilla VAE метки не использует (их использует CVAE)
+  return_label: false
 
 training:
-  epochs: 30            # для smoke-теста 5-10
-  batch_size: 32        # при нехватке VRAM на 8 ГБ -> 16
+  epochs: 30
+  batch_size: 32
   lr: 0.0002
   optimizer: adam
   seed: 42
@@ -26,9 +24,9 @@ training:
   device: cuda
 
 loss:
-  recon_type: l1        # реконструкция
-  beta: 1.0             # вес KL-члена; у Vanilla VAE = 1
-  kl_anneal: false      # плавный рост beta с 0 — опция Участницы 2 для beta-VAE
+  recon_type: l1
+  beta: 1.0
+  kl_anneal: false
 
 output:
   out_dir: outputs/vae_baseline

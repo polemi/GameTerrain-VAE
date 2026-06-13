@@ -1,0 +1,25 @@
+{
+  "model": "ae",
+  "split": "val",
+  "n": 6452,
+  "ckpt": "checkpoints/ae_e0_best.pt",
+  "L1_norm_overall": 0.06473,
+  "L1_m_overall": 10.375,
+  "per_class": {
+    "flat": {
+      "n": 2499,
+      "L1_norm": 0.06805,
+      "L1_m": 1.645
+    },
+    "hilly": {
+      "n": 2499,
+      "L1_norm": 0.06387,
+      "L1_m": 7.421
+    },
+    "mountain": {
+      "n": 1454,
+      "L1_norm": 0.06052,
+      "L1_m": 30.455
+    }
+  }
+}

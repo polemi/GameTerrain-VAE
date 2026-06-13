@@ -1,9 +1,15 @@
-# данные и веса — не коммитим (тяжёлые, воспроизводимы скриптом)
-data/processed/*.pt
-data/raw/
-outputs/**/checkpoints/
-outputs/**/*.pt
+# данные
+/data/
+/upload/
+
+# веса и чекпойнты
+checkpoints/
+/runs/
+*.pt
 *.ckpt
+
+# архивы
+*.zip
 
 # python
 __pycache__/

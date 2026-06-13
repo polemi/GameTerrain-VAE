@@ -1,0 +1,29 @@
+{
+  "model": "vae",
+  "split": "val",
+  "n": 6452,
+  "ckpt": "checkpoints/vae_e1_best.pt",
+  "L1_norm_overall": 0.06463,
+  "L1_m_overall": 10.36,
+  "per_class": {
+    "flat": {
+      "n": 2499,
+      "L1_norm": 0.06786,
+      "L1_m": 1.64,
+      "KL": 306.4692
+    },
+    "hilly": {
+      "n": 2499,
+      "L1_norm": 0.06381,
+      "L1_m": 7.418,
+      "KL": 327.2072
+    },
+    "mountain": {
+      "n": 1454,
+      "L1_norm": 0.06047,
+      "L1_m": 30.403,
+      "KL": 345.2404
+    }
+  },
+  "KL_overall": 323.2388
+}

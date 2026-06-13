@@ -1,6 +1,4 @@
-# Конфиг эксперимента E0 — Autoencoder (детерминированный baseline).
-# ВНИМАНИЕ: схему полей нужно свести с train.py Участницы 2 (training contract).
-# Если у неё другие имена ключей — приводим к её варианту, значения сохраняем.
+# Конфиг эксперимента E0 - Autoencoder 
 
 experiment_name: ae
 
@@ -14,21 +12,19 @@ model:
 data:
   processed_dir: data/processed
   metadata_csv: data/metadata.csv
-  return_label: false   # AE метки рельефа не использует
+  return_label: false
 
 training:
-  epochs: 30            # для smoke-теста ставить 5-10
-  batch_size: 32        # если "out of memory" на 8 ГБ — уменьшить до 16
+  epochs: 30
+  batch_size: 32
   lr: 0.0002
   optimizer: adam
   seed: 42
   num_workers: 4
-  device: cuda          # cpu для отладки без GPU
+  device: cuda
 
 loss:
-  type: l1              # реконструкция: l1 (MAE) устойчивее к сглаживанию, чем mse
-  # у AE нет KL-члена — это и есть смысл baseline
-
+  type: l1
 output:
   out_dir: outputs/ae
-  save_n_samples: 16    # сколько примеров реконструкций сохранить
+  save_n_samples: 16

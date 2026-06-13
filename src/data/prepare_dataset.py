@@ -1,23 +1,8 @@
 """
-prepare_dataset.py — превращает реальный Major TOM Core-DEM в контракт проекта:
-data/processed/{train,val,test}.pt  +  data/metadata.csv
-
-Пайплайн (см. report/data_plan.md):
-  1. найти и скачать несколько parquet-файлов Major TOM (НЕ весь датасет);
-  2. распаковать GeoTIFF из колонки DEM -> numpy (356x356), метры;
-  3. отбросить плитки с большой долей пропусков (-32767), остальные заполнить;
-  4. resize 356 -> 256;
-  5. посчитать дескрипторы (elevation_range, slope_mean, slope_std);
-  6. разметить ФИКСИРОВАННЫМИ порогами (flat/hilly/mountain);
-  7. сбалансировать классы на уровне выборки;
-  8. нормализовать per-patch в [-1, 1], сохранить orig_min/orig_max;
-  9. стратифицированный split 70/15/15 с фиксированным seed;
- 10. сохранить .pt + metadata.csv.
-
-Запуск (скачать + обработать):
+Запуск:
   python -m src.data.prepare_dataset --num-parquets 8 --subset 3000
 
-Только обработка уже скачанного (без повторной загрузки):
+Только обработка уже скачанного:
   python -m src.data.prepare_dataset --skip-download --subset 3000
 """
 
@@ -31,22 +16,17 @@ import torch.nn.functional as F
 
 REPO_ID = "Major-TOM/Core-DEM"
 NODATA = -32767                # метка пропуска в Major TOM Core-DEM
-PHYS_MIN_M = -450.0            # ниже самых низких впадин суши -> артефакт
-PHYS_MAX_M = 9000.0            # выше Эвереста (8849 м) -> артефакт
-MIN_RELIEF_M = 1.0            # перепад меньше => вода/константа, плитку отбрасываем
+PHYS_MIN_M = -450.0            # ниже самых низких впадин суши (артефакт)
+PHYS_MAX_M = 9000.0            # выше Эвереста (8849 м) (артефакт)
+MIN_RELIEF_M = 1.0            # перепад меньше (вода/константа)
 NATIVE_SIZE = 356               # размер патча в датасете
 NATIVE_PIXEL_M = 30.0           # разрешение, метры/пиксель
 
-# Пороги меток рельефа по перепаду высот в метрах (см. data_plan.md).
-# Вынесены сюда, чтобы легко подправить после гистограммы на Шаге 3.
-TERRAIN_THRESHOLDS = {"flat": 100.0, "mountain": 500.0}  # flat<100, hilly 100..500, mountain>500
+TERRAIN_THRESHOLDS = {"flat": 100.0, "mountain": 500.0}
 
-
-# --------------------------------------------------------------------------
-# Этап 1. Поиск и скачивание parquet-файлов
-# --------------------------------------------------------------------------
+# Поиск и скачивание parquet-файлов
 def list_parquet_files() -> list:
-    """Список всех parquet-файлов датасета (images/part_XXXXX.parquet)."""
+    """Список всех parquet-файлов датасета"""
     from huggingface_hub import HfApi
 
     files = HfApi().list_repo_files(REPO_ID, repo_type="dataset")
@@ -57,10 +37,7 @@ def list_parquet_files() -> list:
 
 
 def download_parquets(num_parquets: int, raw_dir: str, seed: int) -> list:
-    """Скачивает num_parquets файлов, РАВНОМЕРНО разбросанных по датасету.
-
-    Равномерный разброс (а не первые N подряд) даёт географическое
-    разнообразие — выше шанс поймать и горы, и равнины.
+    """Скачивает num_parquets файлов
     """
     from huggingface_hub import hf_hub_download
 
@@ -79,7 +56,7 @@ def download_parquets(num_parquets: int, raw_dir: str, seed: int) -> list:
 
 
 def find_local_parquets(raw_dir: str) -> list:
-    """Находит уже скачанные parquet-файлы (для режима --skip-download)."""
+    """Находит уже скачанные parquet-файлы"""
     paths = sorted(Path(raw_dir).rglob("*.parquet"))
     if not paths:
         raise FileNotFoundError(
@@ -87,25 +64,19 @@ def find_local_parquets(raw_dir: str) -> list:
         )
     return [str(p) for p in paths]
 
-
-# --------------------------------------------------------------------------
-# Этап 2. Чтение и обработка одной плитки
-# --------------------------------------------------------------------------
+# Чтение и обработка одной плитки
 def read_dem_tile(dem_bytes: bytes) -> np.ndarray:
-    """Распаковывает GeoTIFF из байтов колонки DEM -> массив (356,356) float32."""
+    """Распаковывает GeoTIFF из байтов колонки DEM"""
     from rasterio.io import MemoryFile
 
     with MemoryFile(dem_bytes) as mem:
         with mem.open() as src:
-            arr = src.read(1).astype(np.float32)  # один канал высоты
+            arr = src.read(1).astype(np.float32)
     return arr
 
 
 def clean_and_resize(dem: np.ndarray, size: int, max_missing: float):
     """Чистит пропуски и приводит к size x size.
-
-    Возвращает (height_m, ok): height_m — обработанная плитка в метрах,
-    ok=False если пропусков слишком много (плитку надо отбросить).
     """
     missing = (dem <= -32000) | (dem < PHYS_MIN_M) | (dem > PHYS_MAX_M)
     frac = float(missing.mean())
@@ -113,22 +84,16 @@ def clean_and_resize(dem: np.ndarray, size: int, max_missing: float):
         return None, False
 
     if missing.any():
-        # заполняем пропуски медианой валидных пикселей
         valid_median = float(np.median(dem[~missing]))
         dem = dem.copy()
         dem[missing] = valid_median
-
-    # resize до size x size (билинейно; высоты — гладкая величина)
-    t = torch.from_numpy(dem)[None, None]  # [1,1,356,356]
+    t = torch.from_numpy(dem)[None, None]
     t = F.interpolate(t, size=(size, size), mode="bilinear", align_corners=False)
     return t[0, 0].numpy(), True
 
 
 def terrain_descriptors(height_m: np.ndarray, pixel_size_m: float):
     """Дескрипторы рельефа на абсолютных высотах в метрах.
-
-    Возвращает (elevation_range, slope_mean, slope_std).
-    slope — угол наклона в градусах из градиента высот.
     """
     elev_range = float(height_m.max() - height_m.min())
     gy, gx = np.gradient(height_m, pixel_size_m)
@@ -146,7 +111,7 @@ def classify_terrain(elev_range: float) -> str:
 
 
 def normalize_patch(height_m: np.ndarray):
-    """Per-patch min-max нормализация в [-1, 1]. Возвращает (norm, lo, hi)."""
+    """Per-patch min-max нормализация в [-1, 1]."""
     lo, hi = float(height_m.min()), float(height_m.max())
     if hi - lo < 1e-6:           # вырожденная плоская плитка
         norm = np.zeros_like(height_m, dtype=np.float32)
@@ -155,14 +120,9 @@ def normalize_patch(height_m: np.ndarray):
     return norm, lo, hi
 
 
-# --------------------------------------------------------------------------
-# Этап 3. Сборка пула плиток из всех parquet
-# --------------------------------------------------------------------------
+# Сборка пула плиток из всех parquet
 def build_pool(parquet_paths: list, size: int, max_missing: float):
     """Читает все parquet, обрабатывает плитки, возвращает пул записей.
-
-    Каждая запись: dict(id, terrain_type, elevation_range, slope_mean,
-    slope_std, orig_min, orig_max, patch=norm[1,size,size]).
     """
     import pyarrow.parquet as pq
 
@@ -184,7 +144,7 @@ def build_pool(parquet_paths: list, size: int, max_missing: float):
                 continue
 
             elev_range, slope_mean, slope_std = terrain_descriptors(height_m, eff_pixel)
-            if elev_range < MIN_RELIEF_M:   # вода / вырожденная плоская плитка — без сигнала
+            if elev_range < MIN_RELIEF_M:
                 skipped += 1
                 continue
             terrain = classify_terrain(elev_range)
@@ -208,12 +168,9 @@ def build_pool(parquet_paths: list, size: int, max_missing: float):
     print(f"  распределение классов в пуле: {dist}")
     return pool
 
-
-# --------------------------------------------------------------------------
-# Этап 4. Баланс классов и стратифицированный split
-# --------------------------------------------------------------------------
+# Баланс классов и стратифицированный split
 def balance_pool(pool: list, subset: int, seed: int):
-    """Берёт примерно поровну плиток каждого класса (down-sampling частого)."""
+    """Берёт примерно поровну плиток каждого класса."""
     if not subset or subset <= 0:
         from collections import Counter
         dist = dict(Counter(r["terrain_type"] for r in pool))
@@ -243,7 +200,7 @@ def balance_pool(pool: list, subset: int, seed: int):
 
 
 def split_stratified(records: list, seed: int):
-    """Стратифицированный 70/15/15 по terrain_type. Проставляет record['split']."""
+    """Стратифицированный 70/15/15 по terrain_type."""
     rng = np.random.default_rng(seed)
     by_class = {}
     for r in records:
@@ -262,10 +219,7 @@ def split_stratified(records: list, seed: int):
                 items[k]["split"] = "test"
     return records
 
-
-# --------------------------------------------------------------------------
-# Этап 5. Сохранение по контракту
-# --------------------------------------------------------------------------
+# Сохранение по контракту
 def save_contract(records: list, out_dir: str):
     """Сохраняет .pt по split и metadata.csv в порядке, согласованном с тензорами."""
     out_dir = Path(out_dir)
@@ -277,7 +231,6 @@ def save_contract(records: list, out_dir: str):
         split_recs = [r for r in records if r["split"] == split]
         patches = np.stack([r["patch"] for r in split_recs]).astype(np.float32)
         torch.save(torch.from_numpy(patches), processed / f"{split}.pt")
-        # метаданные пишем В ТОМ ЖЕ ПОРЯДКЕ, что патчи в .pt
         for r in split_recs:
             meta_rows.append(
                 {k: r[k] for k in
@@ -296,17 +249,15 @@ def save_contract(records: list, out_dir: str):
     print(f"  классы итог: {meta['terrain_type'].value_counts().to_dict()}")
 
 
-# --------------------------------------------------------------------------
 # main
-# --------------------------------------------------------------------------
 def main():
     p = argparse.ArgumentParser(description="Подготовка Major TOM Core-DEM -> контракт проекта")
     p.add_argument("--num-parquets", type=int, default=8,
-                   help="сколько parquet-файлов скачать (~500 плиток в каждом)")
+                   help="сколько parquet-файлов скачать")
     p.add_argument("--subset", type=int, default=3000, help="целевой размер выборки после баланса")
     p.add_argument("--size", type=int, default=256, help="размер плитки на выходе")
     p.add_argument("--max-missing", type=float, default=0.05,
-                   help="макс. доля пропусков (-32767) в плитке, иначе отбросить")
+                   help="макс. доля пропусков в плитке, иначе отбросить")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--raw-dir", type=str, default="data/raw", help="куда качать parquet")
     p.add_argument("--out", type=str, default="data", help="каталог вывода контракта")
@@ -321,7 +272,6 @@ def main():
         parquet_paths = download_parquets(args.num_parquets, args.raw_dir, args.seed)
 
     pool = build_pool(parquet_paths, args.size, args.max_missing)
-    # сохраняем статистику ВСЕГО пула (до баланса)
     pool_cols = ["id", "terrain_type", "elevation_range", "slope_mean", "slope_std"]
     pd.DataFrame([{k: r[k] for k in pool_cols} for r in pool]).to_csv(
         Path(args.out) / "pool_stats.csv", index=False
