@@ -18,5 +18,9 @@ __pycache__/
 .venv/
 env/
 
+# демо/отладка (локально)
+data_demo/
+outputs/*_demo/
+
 # системное
 .DS_Store
